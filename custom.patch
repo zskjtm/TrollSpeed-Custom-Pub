@@ -1,0 +1,266 @@
+--- a/sources/HUDRootViewController.mm
++++ b/sources/HUDRootViewController.mm
+@@ -474,6 +474,29 @@
+         return attributedString;
+     }
+ }
++
++#pragma mark - YG 自定义颜色
++
++static UIColor *YGColorFromHex(NSString *hex, UIColor *fallback)
++{
++    if (!hex || ![hex isKindOfClass:[NSString class]]) return fallback;
++    NSString *s = [hex stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++    if ([s hasPrefix:@"#"]) s = [s substringFromIndex:1];
++    if (s.length < 6) return fallback;
++    unsigned int v = 0;
++    NSScanner *scanner = [NSScanner scannerWithString:s];
++    if (![scanner scanHexInt:&v]) return fallback;
++    CGFloat r = ((v >> 16) & 0xFF) / 255.0;
++    CGFloat g = ((v >> 8) & 0xFF) / 255.0;
++    CGFloat b = (v & 0xFF) / 255.0;
++    return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
++}
++
++@interface HUDRootViewController (YGPrivate)
++- (NSString *)ygTextColorHex;
++- (NSString *)ygBgColorHex;
++- (CGFloat)ygBgOpacity;
++@end
+ 
+ #pragma mark - HUDRootViewController
+ 
+@@ -540,6 +563,9 @@
+     [userDefaults addObserver:self forKeyPath:HUDUserDefaultsKeyUsesCustomOffset options:NSKeyValueObservingOptionNew context:nil];
+     [userDefaults addObserver:self forKeyPath:HUDUserDefaultsKeyRealCustomOffsetX options:NSKeyValueObservingOptionNew context:nil];
+     [userDefaults addObserver:self forKeyPath:HUDUserDefaultsKeyRealCustomOffsetY options:NSKeyValueObservingOptionNew context:nil];
++    [userDefaults addObserver:self forKeyPath:@"hudTextColorHex" options:NSKeyValueObservingOptionNew context:nil];
++    [userDefaults addObserver:self forKeyPath:@"hudBgColorHex" options:NSKeyValueObservingOptionNew context:nil];
++    [userDefaults addObserver:self forKeyPath:@"hudBgOpacity" options:NSKeyValueObservingOptionNew context:nil];
+ }
+ 
+ - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
+@@ -547,7 +573,10 @@
+         [keyPath isEqualToString:HUDUserDefaultsKeyRealCustomFontSize] ||
+         [keyPath isEqualToString:HUDUserDefaultsKeyUsesCustomOffset] ||
+         [keyPath isEqualToString:HUDUserDefaultsKeyRealCustomOffsetX] ||
+-        [keyPath isEqualToString:HUDUserDefaultsKeyRealCustomOffsetY])
++        [keyPath isEqualToString:HUDUserDefaultsKeyRealCustomOffsetY] ||
++        [keyPath isEqualToString:@"hudTextColorHex"] ||
++        [keyPath isEqualToString:@"hudBgColorHex"] ||
++        [keyPath isEqualToString:@"hudBgOpacity"])
+     {
+         [self reloadUserDefaults];
+     }
+@@ -591,7 +620,7 @@
+         HUD_FONT_SIZE = (usesLargeFont ? HUD_MAX_FONT_SIZE : HUD_MIN_FONT_SIZE);
+         [_blurView.layer setCornerRadius:(usesLargeFont ? HUD_MAX_CORNER_RADIUS : HUD_MIN_CORNER_RADIUS)];
+     } else {
+-        CGFloat realCustomFontSize = MIN(MAX([self realCustomFontSize], 8), 12);
++        CGFloat realCustomFontSize = MIN(MAX([self realCustomFontSize], 6), 28);
+         HUD_FONT_SIZE = realCustomFontSize;
+         [_blurView.layer setCornerRadius:realCustomFontSize / 2.0];
+     }
+@@ -602,6 +631,12 @@
+     [_blurView setEffect:(usesInvertedColor ? nil : _blurEffect)];
+     [_speedLabel setColorInvertEnabled:usesInvertedColor];
+     [_lockedView setHidden:usesInvertedColor];
++
++    // === YG 定制：字体颜色 / 背景颜色 / 背景不透明度 ===
++    UIColor *ygTextColor = YGColorFromHex([self ygTextColorHex], [UIColor whiteColor]);
++    _speedLabel.textColor = usesInvertedColor ? [UIColor clearColor] : ygTextColor;
++    UIColor *ygBgColor = YGColorFromHex([self ygBgColorHex], [UIColor clearColor]);
++    _blurView.contentView.backgroundColor = [ygBgColor colorWithAlphaComponent:[self ygBgOpacity]];
+ 
+     BOOL hideAtSnapshot = [self hideAtSnapshot];
+     if (hideAtSnapshot) {
+@@ -637,6 +672,21 @@
+ + (BOOL)passthroughMode
+ {
+     return [[[NSDictionary dictionaryWithContentsOfFile:(JBROOT_PATH_NSSTRING(USER_DEFAULTS_PATH))] objectForKey:HUDUserDefaultsKeyPassthroughMode] boolValue];
++}
++
++- (NSString *)ygTextColorHex {
++    NSString *v = [GetStandardUserDefaults() stringForKey:@"hudTextColorHex"];
++    return v.length ? v : @"#FFFFFF";
++}
++
++- (NSString *)ygBgColorHex {
++    NSString *v = [GetStandardUserDefaults() stringForKey:@"hudBgColorHex"];
++    return v.length ? v : @"#000000";
++}
++
++- (CGFloat)ygBgOpacity {
++    NSNumber *v = [GetStandardUserDefaults() objectForKey:@"hudBgOpacity"];
++    return v ? [v doubleValue] : 0.0;
+ }
+ 
+ - (BOOL)isLandscapeOrientation
+--- a/Resources/Settings.bundle/Root.plist
++++ b/Resources/Settings.bundle/Root.plist
+@@ -7,78 +7,130 @@
+ 	<key>PreferenceSpecifiers</key>
+ 	<array>
+ 		<dict>
++			<key>Title</key>
++			<string>自定义字体大小</string>
+ 			<key>Type</key>
+ 			<string>PSGroupSpecifier</string>
+-			<key>Title</key>
+-			<string>Custom Font Size</string>
+ 		</dict>
+ 		<dict>
+ 			<key>Type</key>
+ 			<string>PSToggleSwitchSpecifier</string>
+ 			<key>Title</key>
+-			<string>Uses Custom Font Size</string>
++			<string>启用自定义字体大小</string>
+ 			<key>Key</key>
+ 			<string>usesCustomFontSize</string>
+ 			<key>DefaultValue</key>
+ 			<false/>
+ 		</dict>
+ 		<dict>
++			<key>DefaultValue</key>
++			<real>12</real>
++			<key>MaximumValue</key>
++			<real>28</real>
+ 			<key>Type</key>
+ 			<string>PSSliderSpecifier</string>
++			<key>MinimumValue</key>
++			<real>6</real>
+ 			<key>Title</key>
+-			<string>Custom Font Size</string>
++			<string>字体大小</string>
+ 			<key>Key</key>
+ 			<string>realCustomFontSize</string>
+-			<key>DefaultValue</key>
+-			<real>9</real>
+-			<key>MinimumValue</key>
+-			<real>8</real>
+-			<key>MaximumValue</key>
+-			<real>12</real>
+ 		</dict>
+ 		<dict>
++			<key>Title</key>
++			<string>自定义偏移位置</string>
+ 			<key>Type</key>
+ 			<string>PSGroupSpecifier</string>
+-			<key>Title</key>
+-			<string>Custom Offset</string>
+ 		</dict>
+ 		<dict>
+ 			<key>Type</key>
+ 			<string>PSToggleSwitchSpecifier</string>
+ 			<key>Title</key>
+-			<string>Uses Custom Offset</string>
++			<string>启用自定义偏移</string>
+ 			<key>Key</key>
+ 			<string>usesCustomOffset</string>
+ 			<key>DefaultValue</key>
+ 			<false/>
+ 		</dict>
+ 		<dict>
++			<key>DefaultValue</key>
++			<real>0.0</real>
++			<key>MaximumValue</key>
++			<real>100</real>
+ 			<key>Type</key>
+ 			<string>PSSliderSpecifier</string>
++			<key>MinimumValue</key>
++			<real>-100</real>
+ 			<key>Title</key>
+-			<string>Custom Offset X</string>
++			<string>偏移 X</string>
+ 			<key>Key</key>
+ 			<string>realCustomOffsetX</string>
++		</dict>
++		<dict>
+ 			<key>DefaultValue</key>
+-			<real>0</real>
++			<real>0.0</real>
++			<key>MaximumValue</key>
++			<real>100</real>
++			<key>Type</key>
++			<string>PSSliderSpecifier</string>
+ 			<key>MinimumValue</key>
+ 			<real>-100</real>
+-			<key>MaximumValue</key>
+-			<real>100</real>
++			<key>Title</key>
++			<string>偏移 Y</string>
++			<key>Key</key>
++			<string>realCustomOffsetY</string>
++		</dict>
++		<dict>
++			<key>Title</key>
++			<string>自定义颜色（十六进制 HEX）</string>
++			<key>Type</key>
++			<string>PSGroupSpecifier</string>
+ 		</dict>
+ 		<dict>
+ 			<key>Type</key>
++			<string>PSTextFieldSpecifier</string>
++			<key>Title</key>
++			<string>字体颜色 #RRGGBB</string>
++			<key>Key</key>
++			<string>hudTextColorHex</string>
++			<key>DefaultValue</key>
++			<string>#FFFFFF</string>
++			<key>KeyboardType</key>
++			<string>ASCIICapable</string>
++			<key>AutocapitalizationType</key>
++			<string>None</string>
++			<key>AutocorrectionType</key>
++			<string>No</string>
++		</dict>
++		<dict>
++			<key>Type</key>
++			<string>PSTextFieldSpecifier</string>
++			<key>Title</key>
++			<string>背景颜色 #RRGGBB</string>
++			<key>Key</key>
++			<string>hudBgColorHex</string>
++			<key>DefaultValue</key>
++			<string>#000000</string>
++			<key>KeyboardType</key>
++			<string>ASCIICapable</string>
++			<key>AutocapitalizationType</key>
++			<string>None</string>
++			<key>AutocorrectionType</key>
++			<string>No</string>
++		</dict>
++		<dict>
++			<key>DefaultValue</key>
++			<real>0.0</real>
++			<key>MaximumValue</key>
++			<real>1</real>
++			<key>Type</key>
+ 			<string>PSSliderSpecifier</string>
++			<key>MinimumValue</key>
++			<real>0</real>
+ 			<key>Title</key>
+-			<string>Custom Offset Y</string>
++			<string>背景不透明度</string>
+ 			<key>Key</key>
+-			<string>realCustomOffsetY</string>
+-			<key>DefaultValue</key>
+-			<real>0</real>
+-			<key>MinimumValue</key>
+-			<real>-100</real>
+-			<key>MaximumValue</key>
+-			<real>100</real>
++			<string>hudBgOpacity</string>
+ 		</dict>
+ 	</array>
+ </dict>
+--- a/layout/DEBIAN/control
++++ b/layout/DEBIAN/control
+@@ -1,6 +1,6 @@
+ Package: ch.xxtou.hudapp.jb
+ Name: TrollSpeed JB
+-Version: 2.0-13
++Version: 2.0-13-yg
+ Section: Tweaks
+ Depends: firmware (>= 14.0)
+ Architecture: iphoneos-arm
