@@ -1,0 +1,51 @@
+name: build-latest
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repo (upstream + patch)
+        uses: actions/checkout@v4
+
+      - name: Apply custom patch
+        run: |
+          git apply --verbose custom.patch
+          grep -n "YGColorFromHex" sources/HUDRootViewController.mm | head -n 3
+
+      - name: Checkout theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          path: theos
+          submodules: recursive
+
+      - name: Checkout SDKs
+        uses: actions/checkout@v4
+        with:
+          repository: theos/sdks
+          ref: master
+          path: theos/sdks
+
+      - name: Install tools
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install ldid-procursus
+          sudo gem install xcpretty --no-document
+
+      - name: Build tipa
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          chmod +x build.sh get-version.sh gen-control.sh
+          ./gen-control.sh
+          ./build.sh
+          ls -la packages || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrollSpeed-Custom-tipa
+          path: packages/*.tipa
+          if-no-files-found: error
